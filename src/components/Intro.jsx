@@ -18,8 +18,8 @@ export default function Intro({ onNext }) {
           <p>Ermittlung möglicher Entwicklungen (Trends) dieser Faktoren für die Zukunft.</p>
         </div>
         <div style={{ background: 'rgba(0,0,0,0.3)', padding: '1.5rem', borderRadius: '12px' }}>
-          <h3 style={{ color: 'var(--accent-color)' }}>3. Validierung</h3>
-          <p>Nutzung von "Digital Twin"-Simulationen, um die Robustheit von Annahmen durch Iterationen zu testen.</p>
+          <h3 style={{ color: 'var(--accent-color)' }}>3. Szenariokreuz</h3>
+          <p>Die zwei kritischsten Ungewissheiten spannen vier gleichrangige Zukünfte auf — und zeigen, was in allen vieren trägt.</p>
         </div>
       </div>
 

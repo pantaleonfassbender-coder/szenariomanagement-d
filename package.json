@@ -7,14 +7,13 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node src/scenario.test.mjs && node netlify/functions/evaluateScenario.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.104.1",
-    "lucide-react": "^1.17.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
-    "react-icons": "^5.6.0",
     "react-markdown": "^10.1.0"
   },
   "devDependencies": {
@@ -28,5 +27,5 @@
     "globals": "^17.6.0",
     "vite": "^8.0.12"
   },
-  "description": "Gefuehrter Szenarioprozess fuer zehn deutsche Branchen, mit KI-gestuetzter SWOT-Auswertung."
+  "description": "Gefuehrter Durchgang durch die klassische Szenariotechnik fuer zehn deutsche Branchen."
 }

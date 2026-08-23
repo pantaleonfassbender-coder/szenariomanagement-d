@@ -3,14 +3,11 @@ import { useState } from 'react';
 /*
  * Impressum und Datenschutzerklaerung.
  *
- * Der vorherige Text stammte erkennbar aus einem anderen Projekt und machte
- * zwei nachweislich falsche Angaben ueber dieses hier: Er sprach von "anonymen
- * Antworten auf die Likert-Skala" — die es hier nicht gibt — und nannte als
- * Modell "Gemini 2.5 Flash", waehrend die Function tatsaechlich Anthropic
- * Claude Sonnet 4.5 aufruft. Eine falsche Angabe zum Empfaenger von Daten ist
+ * Beide Texte sind gegen den Code geprueft: Was als Empfaenger, Modell und
+ * uebertragener Inhalt genannt wird, steht so in evaluateScenario.js und in
+ * briefing() in scenario.js. Eine falsche Angabe zum Empfaenger von Daten ist
  * genau der Punkt, an dem eine Datenschutzerklaerung schadet statt zu
- * schuetzen, deshalb ist der Text vollstaendig neu geschrieben und gegen den
- * Code geprueft.
+ * schuetzen — wer hier etwas aendert, aendert bitte beides zusammen.
  */
 
 export default function Footer() {
@@ -24,7 +21,7 @@ export default function Footer() {
         <a href="#" onClick={(e) => { e.preventDefault(); setShowModal('datenschutz'); }}>Datenschutzerklärung</a>
       </div>
       <div style={{ marginTop: '1rem', color: 'var(--text-secondary)' }}>
-        &copy; 2026 Dr. Pantaleon Fassbender &middot; Twisters Management Consulting LLC
+        &copy; 2026 Dr. Pantaleon Fassbender
       </div>
 
       {showModal && (
@@ -38,7 +35,6 @@ export default function Footer() {
 
                 <p><strong>Anbieter</strong><br />
                 Dr. Pantaleon Fassbender<br />
-                DBA (doing business as) Twisters Management Consulting LLC<br />
                 16751 NE 5th Street<br />
                 Williston, FL 32696<br />
                 Vereinigte Staaten von Amerika</p>
@@ -50,10 +46,11 @@ export default function Footer() {
 
                 <p><strong>Kontakt</strong><br />
                 Telefon: +1 941 248 7144<br />
-                E-Mail: <a href="mailto:leo@twistersmanagementconsultingllc.com">leo@twistersmanagementconsultingllc.com</a><br />
-                Website: <a href="https://www.twistersmanagementconsultingllc.com" target="_blank" rel="noopener noreferrer">www.twistersmanagementconsultingllc.com</a></p>
+                E-Mail: <a href="mailto:pantaleonfassbender@gmail.com">pantaleonfassbender@gmail.com</a></p>
 
-                <p>Verantwortlich für den Inhalt: Dr. Pantaleon Fassbender, Anschrift wie oben.</p>
+                <p>Verantwortlich für den Inhalt: Dr. Pantaleon Fassbender, Anschrift wie oben. Dies ist
+                ein privates Projekt einer natürlichen Person; es steht kein Unternehmen dahinter, und die
+                Seite enthält weder Werbung noch Sponsoring.</p>
 
                 <p><strong>Rechtlicher Rahmen.</strong> Anbieter und Hosting sitzen in den Vereinigten
                 Staaten; das deutsche Digitale-Dienste-Gesetz (DDG, seit Mai 2024 an die Stelle des TMG
@@ -66,7 +63,7 @@ export default function Footer() {
                 <p>Dieses Werkzeug wird unentgeltlich und ohne Gewähr angeboten. Es erzeugt eine von einem
                 Sprachmodell verfasste Einschätzung und ist <strong>keine Unternehmensberatung, keine
                 Marktprognose und keine Entscheidungsgrundlage</strong>. Was es leistet und was
-                ausdrücklich nicht, steht in der Datenschutzerklärung unter „Was die Simulation ist – und
+                ausdrücklich nicht, steht in der Datenschutzerklärung unter „Was das Verfahren leistet – und
                 was nicht“.</p>
 
                 <h3>Haftung für Links</h3>
@@ -90,9 +87,9 @@ export default function Footer() {
                 </div>
 
                 <h3>Verantwortlicher</h3>
-                <p>Dr. Pantaleon Fassbender, DBA Twisters Management Consulting LLC, 16751 NE 5th Street,
-                Williston, FL 32696, USA. Korrespondenz: c/o Boldenshäger Weg 19a, 18230 Biendorf,
-                Deutschland. E-Mail: <a href="mailto:leo@twistersmanagementconsultingllc.com">leo@twistersmanagementconsultingllc.com</a>.
+                <p>Dr. Pantaleon Fassbender, 16751 NE 5th Street, Williston, FL 32696, USA.
+                Korrespondenz: c/o Boldenshäger Weg 19a, 18230 Biendorf, Deutschland.
+                E-Mail: <a href="mailto:pantaleonfassbender@gmail.com">pantaleonfassbender@gmail.com</a>.
                 Verantwortlicher im Sinne von Art. 4 Nr. 7 DSGVO; die DSGVO gilt über Art. 3 Abs. 2, für
                 Abrufe aus dem EWR ist dies eine Verarbeitung außerhalb des EWR.</p>
 
@@ -116,14 +113,23 @@ export default function Footer() {
                 Auftragsverarbeitungsbedingungen einschließlich der EU-Standardvertragsklauseln.</p>
 
                 <h3>Was die KI-Auswertung überträgt</h3>
-                <p>Solange Sie nichts auswerten lassen, verlässt nichts Ihr Gerät. Mit dem Start der
-                Auswertung wird an die Serverfunktion und von dort an den Modellanbieter übertragen:</p>
+                <p>Solange Sie nichts auswerten lassen, verlässt nichts Ihr Gerät. Es gibt zwei
+                Momente, in denen etwas übertragen wird, und beide lösen Sie selbst aus.</p>
+                <p>Beim <strong>Vorschlagen von Schlüsselfaktoren</strong> gehen die gewählte
+                <strong> Branche</strong> und der <strong>Zeithorizont</strong> hinaus, sonst nichts.</p>
+                <p>Beim <strong>Ausformulieren der Szenarien</strong> gehen hinaus:</p>
                 <ul>
-                  <li>die gewählte <strong>Branche</strong>,</li>
-                  <li>Ihre <strong>Freitexteingaben</strong> zu stabilen Treibern und zu kritischen
-                  Unsicherheiten — vollständig und unverändert,</li>
-                  <li>die Kennzahlen des vorangegangenen Simulationslaufs sowie die Zahl der Iterationen.</li>
+                  <li>Branche und Zeithorizont,</li>
+                  <li>die <strong>Namen der Faktoren</strong>, die Sie als Achsen gewählt haben, samt der
+                  <strong> Pole</strong>, die Sie ihnen gegeben haben — Freitext, vollständig und
+                  unverändert,</li>
+                  <li>die Namen der übrigen Faktoren, aufgeteilt in stabile Trends und zu Beobachtendes.</li>
                 </ul>
+                <p>Was hinausgeht, ist im Quelltext an einer Stelle nachlesbar: die Funktion
+                <span style={{ fontFamily: 'monospace' }}>briefing()</span> in
+                <span style={{ fontFamily: 'monospace' }}> src/scenario.js</span> baut dieses Paket, und
+                nur dieses wird gesendet. Ihre erläuternden Notizen zu einzelnen Faktoren und Ihre
+                Zahlenbewertungen bleiben auf dem Gerät; übertragen wird allein, was aus ihnen folgt.</p>
                 <p>Empfänger sind die <strong>Netlify, Inc.</strong> als Hoster und Betreiberin des AI
                 Gateway und die <strong>Anthropic PBC</strong> als Anbieterin des Sprachmodells
                 (<span style={{ fontFamily: 'monospace' }}>claude-sonnet-4-5</span>), beide in den USA. Die
@@ -138,17 +144,21 @@ export default function Footer() {
                 oben, und deshalb wird hier <em>nicht</em> behauptet, es würden ausschließlich anonyme Daten
                 übermittelt.</p>
 
-                <h3>Was die Simulation ist – und was nicht</h3>
-                <p>Der Schritt „Digital Twin Validierung“ erzeugt <strong>Zufallszahlen</strong>. Er liest
-                weder die gewählte Branche noch Ihre Eingaben; die einzige Größe, die eingeht, ist die Zahl
-                der Iterationen. Die angezeigten Werte — Best Case, Mittlerer Trend, Worst Case,
-                Volatilität — sind daher <strong>keine Aussage über Ihre Branche</strong>, sondern die
-                Kennzahlen einer Gleichverteilung. Sie liegen bei jedem Durchlauf nahe denselben Zahlen.</p>
-                <p>Diese Werte gehen in den Auswertungsprompt ein. Das Sprachmodell behandelt sie
-                anweisungsgemäß als Simulationsergebnis und baut darauf auf. Wo die Auswertung sich auf
-                „die Simulation“, Bandbreiten oder Volatilität beruft, stützt sie sich mithin auf nichts.
-                Was inhaltlich trägt, sind allein Ihre eigenen Angaben zu Branche, Treibern und
-                Unsicherheiten.</p>
+                <h3>Was das Verfahren leistet – und was nicht</h3>
+                <p>Die Seite führt durch die klassische Szenariotechnik: Schlüsselfaktoren benennen, jeden
+                nach Einfluss und Ungewissheit einschätzen, aus den beiden kritischsten Ungewissheiten ein
+                Szenariokreuz aufspannen und dessen vier Felder ausformulieren. Der Schritt vom
+                Kreuz zu den vier Zukünften ist der einzige, an dem ein Sprachmodell beteiligt ist.</p>
+                <p><strong>Es wird nichts gerechnet, was nicht aus Ihren Eingaben folgt.</strong> Die
+                Rangfolge der Faktoren ist das Produkt der beiden Skalenwerte, die Achsen sind die zwei
+                höchsten Werte, die vier Felder sind deren Kombinationen. Gleiche Eingabe, gleiches Kreuz —
+                es gibt keinen Zufall und keine Kennzahl, die von nirgendwo stammt.</p>
+                <p>Damit ist auch gesagt, was das Ergebnis <em>nicht</em> ist: keine Prognose. Szenarien
+                haben keine Eintrittswahrscheinlichkeiten; die vier Felder sind gleichrangig, und der
+                Ertrag des Verfahrens liegt nicht in einer Vorhersage, sondern in dem, was in allen vier
+                Zukünften trägt. Die Ausformulierung stammt von einem Sprachmodell, ist gegen keine Daten
+                geprüft und kann falsch sein. Die Einschätzung der Faktoren — der eigentliche Gehalt —
+                stammt von Ihnen; das Modell schlägt Faktoren vor, bewertet sie aber nicht.</p>
 
                 <h3>Ihre Rechte</h3>
                 <p>Sie haben das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung
