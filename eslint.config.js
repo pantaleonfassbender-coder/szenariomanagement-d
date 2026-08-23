@@ -19,8 +19,8 @@ export default defineConfig([
     },
   },
   {
-    // Netlify Functions run on Node, not in the browser.
-    files: ['netlify/functions/**/*.{js,mjs}'],
+    // Netlify Functions and the test files that drive them run on Node.
+    files: ['netlify/functions/**/*.{js,mjs}', 'tests/**/*.{js,mjs}'],
     languageOptions: {
       globals: globals.node,
     },

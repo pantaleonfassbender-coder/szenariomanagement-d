@@ -2,7 +2,7 @@
    ohne Netz, ohne Schluessel, ohne Kosten. Geprueft wird, was die Function
    selbst verantwortet: Eingabepruefung, Faktorenpfad, Streampfad und was im
    Prompt landet.
-   Lauf: node netlify/functions/evaluateScenario.test.mjs
+   Lauf: node tests/evaluateScenario.test.mjs
 
    Die beiden Haelften laufen in getrennten Prozessen. Grund: Folgt im selben
    Prozess auf eine gepufferte Antwort eine gestreamte, bricht Node unter
@@ -74,7 +74,7 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 process.env.ANTHROPIC_API_KEY = "test-nur-lokal";
 process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${server.address().port}`;
 
-const { default: handler, config } = await import("./evaluateScenario.js");
+const { default: handler, config } = await import("../netlify/functions/evaluateScenario.js");
 
 const post = (body) =>
   handler(new Request("http://localhost/api/evaluateScenario", {
