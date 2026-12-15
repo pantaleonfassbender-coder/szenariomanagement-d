@@ -54,11 +54,11 @@ ausgeliefert; die Seite ruft keine fremden Hosts auf.
   [`netlify/functions/evaluateScenario.js`](netlify/functions/evaluateScenario.js),
   mit zwei Aufgaben: `factors` liefert Faktorvorschläge als JSON, der Standardpfad
   streamt die Szenarien als Markdown. Sechs Aufrufe pro Minute und IP.
-- Modell `claude-sonnet-4-5`, über `SCENARIO_MODEL` austauschbar. Der Schlüssel kommt
+- Modell `claude-sonnet-5-5`, über `SCENARIO_MODEL` austauschbar. Der Schlüssel kommt
   aus `ANTHROPIC_API_KEY` oder vom Netlify AI Gateway und erreicht den Browser nie.
 - Getestet: der deterministische Kern (`src/scenario.test.mjs`) und die
   Serverfunktion gegen einen lokalen Stub des Modellendpunkts
-  (`netlify/functions/evaluateScenario.test.mjs`) — ohne Netz und ohne
+  (`tests/evaluateScenario.test.mjs`) — ohne Netz und ohne
   Schlüssel. Beides zusammen mit `npm test`.
 
 ## Lokal

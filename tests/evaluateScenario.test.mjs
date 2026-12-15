@@ -2,7 +2,7 @@
    ohne Netz, ohne Schluessel, ohne Kosten. Geprueft wird, was die Function
    selbst verantwortet: Eingabepruefung, Faktorenpfad, Streampfad und was im
    Prompt landet.
-   Lauf: node netlify/functions/evaluateScenario.test.mjs
+   Lauf: node tests/evaluateScenario.test.mjs
 
    Die beiden Haelften laufen in getrennten Prozessen. Grund: Folgt im selben
    Prozess auf eine gepufferte Antwort eine gestreamte, bricht Node unter
@@ -35,12 +35,23 @@ const ok = (name, cond, detail = "") => {
 
 /* --- Stub: nimmt den Aufruf entgegen und merkt sich, was gesendet wurde --- */
 let lastRequest = null;
+// Wie viele der naechsten Aufrufe mit einem leeren 404 beantwortet werden —
+// so meldet sich eine kurzzeitige Stoerung beim Anbieter hinter dem Gateway.
+let emptyNotFound = 0;
+let calls = 0;
 
 const server = createServer((req, res) => {
   let raw = "";
   req.on("data", (c) => (raw += c));
   req.on("end", () => {
     lastRequest = JSON.parse(raw);
+    calls++;
+    if (emptyNotFound > 0) {
+      emptyNotFound--;
+      res.writeHead(404, { "Content-Length": "0" });
+      res.end();
+      return;
+    }
     if (TEIL === "eingaben") {
       const body = {
         id: "msg_test", type: "message", role: "assistant", model: "stub",
@@ -117,6 +128,24 @@ if (TEIL === "eingaben") {
        lastRequest.messages[0].content.match(/Branche: (A+)/)[1].length === 120);
   }
 
+  /* --- Leerer 404 vom Anbieter ------------------------------------------ */
+  {
+    emptyNotFound = 1;
+    calls = 0;
+    const res = await post({ task: "factors", industry: "Maschinen- und Anlagenbau" });
+    ok("einmaliger leerer 404 wird wiederholt und geht durch",
+       res.status === 200 && calls === 2, `${res.status}, ${calls} Aufrufe`);
+
+    emptyNotFound = 10;
+    calls = 0;
+    const res2 = await post({ task: "factors", industry: "Maschinen- und Anlagenbau" });
+    const body2 = await res2.json();
+    emptyNotFound = 0;
+    ok("dauerhafter leerer 404 endet nach drei Versuchen", calls === 3, `${calls} Aufrufe`);
+    ok("verstaendliche Meldung statt '404 status code (no body)'",
+       res2.status === 500 && /kurzzeitig nicht erreichbar/.test(body2.details), body2.details);
+  }
+
   /* --- Konfiguration ----------------------------------------------------- */
   ok("nur POST auf einem festen Pfad", config.path === "/api/evaluateScenario" && config.method === "POST");
   ok("Ratenbegrenzung greift am Edge",
@@ -139,7 +168,10 @@ if (TEIL === "eingaben") {
       ],
     },
   };
+  emptyNotFound = 1;
+  calls = 0;
   const res = await post({ briefing });
+  ok("Szenarien: leerer 404 wird wiederholt", calls === 2, `${calls} Aufrufe`);
   ok("Antwort ist ein Textstream",
      res.status === 200 && res.headers.get("content-type").startsWith("text/plain"),
      res.headers.get("content-type"));
