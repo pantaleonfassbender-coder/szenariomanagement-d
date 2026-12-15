@@ -8,7 +8,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "node src/scenario.test.mjs && node netlify/functions/evaluateScenario.test.mjs"
+    "test": "node src/scenario.test.mjs && node tests/evaluateScenario.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.104.1",

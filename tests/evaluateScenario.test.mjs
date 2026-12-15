@@ -74,7 +74,7 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 process.env.ANTHROPIC_API_KEY = "test-nur-lokal";
 process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${server.address().port}`;
 
-const { default: handler, config } = await import("./evaluateScenario.js");
+const { default: handler, config } = await import("../netlify/functions/evaluateScenario.js");
 
 const post = (body) =>
   handler(new Request("http://localhost/api/evaluateScenario", {
