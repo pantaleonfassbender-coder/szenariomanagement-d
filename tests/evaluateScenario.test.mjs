@@ -39,12 +39,19 @@ let lastRequest = null;
 // so meldet sich eine kurzzeitige Stoerung beim Anbieter hinter dem Gateway.
 let emptyNotFound = 0;
 let calls = 0;
+let lastPath = "";
+
+const FACTORS_STUB = { factors: [
+  { name: "Energiepreisniveau", note: "Notiz", poleHigh: "teuer", poleLow: "billig" },
+  { name: "KI-Regulierung", note: "Notiz", poleHigh: "streng", poleLow: "offen" },
+] };
 
 const server = createServer((req, res) => {
   let raw = "";
   req.on("data", (c) => (raw += c));
   req.on("end", () => {
     lastRequest = JSON.parse(raw);
+    lastPath = req.url;
     calls++;
     if (emptyNotFound > 0) {
       emptyNotFound--;
@@ -52,14 +59,29 @@ const server = createServer((req, res) => {
       res.end();
       return;
     }
+    // Ausweichanbieter Gemini (REST-Format der Gemini-API).
+    if (req.url.includes(":generateContent")) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ candidates: [{
+        content: { role: "model", parts: [{ text: JSON.stringify(FACTORS_STUB) }] },
+        finishReason: "STOP",
+      }] }));
+      return;
+    }
+    if (req.url.includes(":streamGenerateContent")) {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      for (const chunk of ["## Szenario 1", "\nGemini springt ein."]) {
+        res.write(`data: ${JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text: chunk }] } }] })}\n\n`);
+      }
+      res.write(`data: ${JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text: "" }] }, finishReason: "STOP" }] })}\n\n`);
+      res.end();
+      return;
+    }
     if (TEIL === "eingaben") {
       const body = {
         id: "msg_test", type: "message", role: "assistant", model: "stub",
         stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 },
-        content: [{ type: "text", text: JSON.stringify({ factors: [
-          { name: "Energiepreisniveau", note: "Notiz", poleHigh: "teuer", poleLow: "billig" },
-          { name: "KI-Regulierung", note: "Notiz", poleHigh: "streng", poleLow: "offen" },
-        ] }) }],
+        content: [{ type: "text", text: JSON.stringify(FACTORS_STUB) }],
       };
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify(body));
@@ -84,6 +106,12 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 
 process.env.ANTHROPIC_API_KEY = "test-nur-lokal";
 process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${server.address().port}`;
+process.env.GEMINI_API_KEY = "test-nur-lokal";
+process.env.GOOGLE_GEMINI_BASE_URL = `http://127.0.0.1:${server.address().port}`;
+// Nie ins echte Gateway: der Test soll ohne Netz und ohne Kosten laufen.
+delete process.env.NETLIFY_AI_GATEWAY_KEY;
+delete process.env.NETLIFY_AI_GATEWAY_URL;
+delete process.env.GOOGLE_API_KEY;
 
 const { default: handler, config } = await import("../netlify/functions/evaluateScenario.js");
 
@@ -136,21 +164,33 @@ if (TEIL === "eingaben") {
     ok("einmaliger leerer 404 wird wiederholt und geht durch",
        res.status === 200 && calls === 2, `${res.status}, ${calls} Aufrufe`);
 
-    emptyNotFound = 3;
+    emptyNotFound = 2;
     calls = 0;
     const res1 = await post({ task: "factors", industry: "Maschinen- und Anlagenbau" });
-    ok("gestoertes Hauptmodell: Ausweichmodell uebernimmt",
-       res1.status === 200 && calls === 4 && lastRequest.model === "claude-sonnet-5",
+    ok("gestoertes Hauptmodell: anderes Claude-Modell uebernimmt",
+       res1.status === 200 && calls === 3 && lastRequest.model === "claude-sonnet-5",
        `${res1.status}, ${calls} Aufrufe, ${lastRequest.model}`);
+
+    // So sieht die Stoerung in den Logs aus: alle Claude-Modelle zugleich.
+    emptyNotFound = 3;
+    calls = 0;
+    const resG = await post({ task: "factors", industry: "Maschinen- und Anlagenbau" });
+    const bodyG = await resG.json();
+    ok("alle Claude-Modelle gestoert: Gemini uebernimmt",
+       resG.status === 200 && calls === 4 && lastPath.includes("gemini-3.8-flash") && bodyG.factors?.length === 2,
+       `${resG.status}, ${calls} Aufrufe, ${lastPath}`);
+    ok("Gemini bekommt Systemanweisung und Prompt",
+       /Schlüsselfaktoren/.test(JSON.stringify(lastRequest.systemInstruction)) &&
+       /Maschinen- und Anlagenbau/.test(lastRequest.contents[0].parts[0].text));
 
     emptyNotFound = 100;
     calls = 0;
     const res2 = await post({ task: "factors", industry: "Maschinen- und Anlagenbau" });
     const body2 = await res2.json();
     emptyNotFound = 0;
-    ok("dauerhafter leerer 404 endet nach drei Versuchen je Modell", calls === 9, `${calls} Aufrufe`);
+    ok("dauerhafter leerer 404 endet nach der ganzen Kette", calls === 6, `${calls} Aufrufe`);
     ok("verstaendliche Meldung statt '404 status code (no body)'",
-       res2.status === 500 && /kurzzeitig nicht erreichbar/.test(body2.details), body2.details);
+       res2.status === 500 && /nicht erreichbar/.test(body2.details), body2.details);
   }
 
   /* --- Konfiguration ----------------------------------------------------- */
@@ -194,6 +234,16 @@ if (TEIL === "eingaben") {
   ok("stabile Trends stehen im Prompt", /Demografischer Wandel/.test(prompt));
   ok("nichts im Prompt, was nicht uebergeben wurde",
      !/Monte|Iteration|Volatil|Best Case/i.test(prompt));
+
+  // Alle Claude-Modelle gestoert: der Szenariotext kommt von Gemini.
+  emptyNotFound = 3;
+  calls = 0;
+  const resG = await post({ briefing });
+  const textG = await resG.text();
+  emptyNotFound = 0;
+  ok("Szenarien: Gemini streamt, wenn Claude ausfaellt",
+     resG.status === 200 && calls === 4 && textG === "## Szenario 1\nGemini springt ein.",
+     `${resG.status}, ${calls} Aufrufe, ${JSON.stringify(textG)}`);
 }
 
 console.log(fails === 0 ? `  (${TEIL}: bestanden)` : `${fails} Pruefung(en) in "${TEIL}" fehlgeschlagen`);

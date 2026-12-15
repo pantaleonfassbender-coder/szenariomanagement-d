@@ -1,21 +1,29 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { GoogleGenAI } from '@google/genai';
 
 // Vorübergehende Störungen des Gateways oder des Anbieters, bei denen ein
 // zweiter Versuch sinnvoll ist: Ratenbegrenzung (429) und Überlastung
 // (500/502/503/529). Ein kurzer, wachsender Abstand lässt das Minutenbudget
 // sich erholen.
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 529]);
-const MAX_ATTEMPTS = 3;
-// Muss ein vom Netlify AI Gateway unterstütztes Modell sein. Unbekannte Namen
+
+// Alle Modelle müssen vom Netlify AI Gateway unterstützt sein. Unbekannte Namen
 // reicht das Gateway an OpenRouter weiter, das dann mit 404 antwortet.
+//
+// Die Function-Logs zeigen, dass die leeren 404 des Anbieters hinter dem
+// Gateway nicht einzelne Modelle treffen, sondern minutenlang ALLE
+// Claude-Modelle gleichzeitig. Ein Ausweichen auf ein anderes Claude-Modell
+// hilft dann nicht. Deshalb steht am Ende der Kette ein zweiter Anbieter
+// (Google Gemini), ebenfalls über das Netlify AI Gateway, ohne eigenen
+// API-Schlüssel. Die Claude-Versuche sind knapp gehalten, damit die Nutzerin
+// im Störungsfall nicht lange wartet, bevor Gemini einspringt.
 const MODEL = process.env.SCENARIO_MODEL || 'claude-sonnet-5-5';
-// Ausweichmodelle, ebenfalls vom Gateway unterstützt. Die leeren 404 des
-// Anbieters treten schubweise auf und halten mehrere Sekunden an; sie betreffen
-// jeweils ein Modell. Bleibt das Hauptmodell nach allen Versuchen gestört, geht
-// die Anfrage an das nächste Modell, statt die Nutzerin mit einem Fehler
-// stehen zu lassen.
-const FALLBACK_MODELS = ['claude-sonnet-5', 'claude-sonnet-4-6'];
-const MODEL_CHAIN = [MODEL, ...FALLBACK_MODELS.filter((m) => m !== MODEL)];
+const MODEL_CHAIN = [
+  { provider: 'anthropic', model: MODEL, attempts: 2 },
+  ...(MODEL !== 'claude-sonnet-5' ? [{ provider: 'anthropic', model: 'claude-sonnet-5', attempts: 1 }] : []),
+  { provider: 'gemini', model: 'gemini-3.8-flash', attempts: 2 },
+  { provider: 'gemini', model: 'gemini-3.5-flash', attempts: 1 },
+];
 
 // Obergrenzen für das, was aus der Oberfläche kommt. Ohne sie geht beliebig
 // viel Text in den Prompt, und der Endpunkt steht offen im Netz.
@@ -23,43 +31,123 @@ const MAX_FACTORS = 12;
 const MAX_NAME = 120;
 const MAX_NOTE = 400;
 
+// Hängt an einen am Ausgabelimit abgeschnittenen Szenariotext, damit niemand
+// einen mitten im Satz endenden Bericht für vollständig hält.
+const TRUNCATION_NOTE =
+  '\n\n---\n*Hinweis: Der Text wurde am Ausgabelimit des Sprachmodells abgeschnitten und ist unvollständig. Bitte die Auswertung erneut starten.*\n';
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Ein 404 OHNE Inhalt kommt nicht vom Gateway (unbekannte Modelle liefern
-// eine HTML-Fehlerseite), sondern als kurzzeitige Störung vom Anbieter
-// dahinter (Gateway-Header x-nf-provider-err-status: 404, content-length: 0).
-// Ein zweiter Versuch geht in der Regel durch.
-const isEmptyProviderNotFound = (error) =>
-  error?.status === 404 && (error?.error == null || error?.error === '');
+const statusOf = (error) => error?.status ?? error?.code;
 
+// Ein 404 OHNE Inhalt kommt nicht vom Gateway (unbekannte Modelle liefern
+// eine HTML-Fehlerseite), sondern als Störung vom Anbieter dahinter
+// (Gateway-Header x-nf-provider-err-status: 404, content-length: 0).
+const isEmptyProviderNotFound = (error) =>
+  statusOf(error) === 404 && (error?.error == null || error?.error === '');
+
+// Lohnt ein zweiter Versuch mit demselben Modell?
 const isRetryable = (error) =>
-  RETRYABLE_STATUS.has(error?.status) ||
+  RETRYABLE_STATUS.has(statusOf(error)) ||
   error?.name === 'APIConnectionError' ||
   isEmptyProviderNotFound(error);
+
+// Lohnt das nächste Modell der Kette? Zusätzlich zu den vorübergehenden
+// Fehlern jeder 404: Auch ein vom Gateway nicht (mehr) geführtes Modell soll
+// die Auswertung nicht verhindern, solange ein anderes verfügbar ist.
+const shouldFallOver = (error) => isRetryable(error) || statusOf(error) === 404;
 
 // Fehlermeldung für die Oberfläche. Den nackten SDK-Text "404 status code (no
 // body)" kann niemand deuten.
 const describeError = (error, fallback) => {
-  if (isEmptyProviderNotFound(error)) {
-    return 'Der KI-Dienst war kurzzeitig nicht erreichbar (404 ohne Inhalt). Bitte in einem Moment erneut versuchen.';
+  if (statusOf(error) === 404) {
+    return 'Die KI-Dienste (Anthropic und Google über das Netlify AI Gateway) waren gerade nicht erreichbar. Bitte in einer Minute erneut versuchen.';
   }
   return error?.message || fallback;
 };
 
 // Zugangsdaten holt das Netlify AI Gateway zur Laufzeit in die Function. Es
-// setzt ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL (vom SDK selbst erkannt) und
-// zusätzlich das gateway-eigene Paar als Rückfallweg. Beides existiert erst
-// nach mindestens einem Production-Deploy; fehlt es, wird das gesagt, statt das
-// SDK in einen unverständlichen Authentifizierungsfehler laufen zu lassen.
+// setzt je Anbieter ein eigenes Paar (vom SDK selbst erkannt) und zusätzlich
+// das gateway-eigene Paar als Rückfallweg. Beides existiert erst nach
+// mindestens einem Production-Deploy.
+const gatewayUrl = () => (process.env.NETLIFY_AI_GATEWAY_URL || '').replace(/\/$/, '');
+const hasGateway = () => Boolean(process.env.NETLIFY_AI_GATEWAY_KEY && process.env.NETLIFY_AI_GATEWAY_URL);
+
 const buildAnthropicClient = () => {
   if (process.env.ANTHROPIC_API_KEY) return new Anthropic();
-  if (process.env.NETLIFY_AI_GATEWAY_KEY && process.env.NETLIFY_AI_GATEWAY_URL) {
-    return new Anthropic({
+  if (hasGateway()) {
+    return new Anthropic({ apiKey: process.env.NETLIFY_AI_GATEWAY_KEY, baseURL: `${gatewayUrl()}/anthropic` });
+  }
+  return null;
+};
+
+const buildGeminiClient = () => {
+  if (process.env.GEMINI_API_KEY) return new GoogleGenAI({});
+  if (hasGateway()) {
+    return new GoogleGenAI({
       apiKey: process.env.NETLIFY_AI_GATEWAY_KEY,
-      baseURL: `${process.env.NETLIFY_AI_GATEWAY_URL}/anthropic`,
+      httpOptions: { baseUrl: gatewayUrl() },
     });
   }
   return null;
+};
+
+// Einheitliche Schnittstelle für beide Anbieter: complete() liefert den ganzen
+// Text, stream() einen bereits geöffneten Strom von Textstücken. Beide werfen
+// beim Öffnen, wenn der Anbieter gestört ist, sodass die Kette weitergehen kann.
+const PROVIDERS = {
+  anthropic: {
+    build: buildAnthropicClient,
+    async complete(client, model, { system, user, maxTokens }) {
+      const res = await client.messages.create({
+        model,
+        max_tokens: maxTokens,
+        system,
+        messages: [{ role: 'user', content: user }],
+      });
+      const text = (res?.content ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+      return { text, truncated: res?.stop_reason === 'max_tokens' };
+    },
+    async stream(client, model, { system, user, maxTokens }) {
+      const stream = await client.messages.create({
+        model,
+        max_tokens: maxTokens,
+        system,
+        messages: [{ role: 'user', content: user }],
+        stream: true,
+      });
+      return (async function* () {
+        for await (const ev of stream) {
+          if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') yield ev.delta.text;
+          if (ev.type === 'message_delta' && ev.delta?.stop_reason === 'max_tokens') yield TRUNCATION_NOTE;
+        }
+      })();
+    },
+  },
+  gemini: {
+    build: buildGeminiClient,
+    // Gemini rechnet internes Nachdenken auf das Ausgabelimit an; deshalb
+    // bekommt es mehr Spielraum als Claude für dieselbe Antwortlänge.
+    request: (model, { system, user, maxTokens }) => ({
+      model,
+      contents: [{ role: 'user', parts: [{ text: user }] }],
+      config: { systemInstruction: system, maxOutputTokens: maxTokens * 3 },
+    }),
+    async complete(client, model, opts) {
+      const res = await client.models.generateContent(this.request(model, opts));
+      const reason = res?.candidates?.[0]?.finishReason;
+      return { text: res?.text ?? '', truncated: reason === 'MAX_TOKENS' };
+    },
+    async stream(client, model, opts) {
+      const stream = await client.models.generateContentStream(this.request(model, opts));
+      return (async function* () {
+        for await (const chunk of stream) {
+          if (chunk?.text) yield chunk.text;
+          if (chunk?.candidates?.[0]?.finishReason === 'MAX_TOKENS') yield TRUNCATION_NOTE;
+        }
+      })();
+    },
+  },
 };
 
 const jsonError = (details, status = 500) =>
@@ -176,30 +264,35 @@ const parseLenient = (text) => {
   }
 };
 
-// Öffnet den Modellaufruf und wiederholt ihn bei vorübergehenden Störungen.
-// Bleibt ein Modell nach MAX_ATTEMPTS gestört, wird das nächste der Kette
-// versucht. Nicht vorübergehende Fehler (400, 401 ...) brechen sofort ab.
-const callWithRetry = async (fn) => {
+// Geht die Modellkette durch. Vorübergehende Fehler werden mit demselben
+// Modell wiederholt; bleibt es gestört, kommt das nächste Modell bzw. der
+// nächste Anbieter dran. Nicht vorübergehende Fehler (400, 401 ...) brechen
+// sofort ab, weil ein anderes Modell an ihnen nichts ändert.
+const callWithFallback = async (mode, opts) => {
   let lastError;
-  for (const [index, model] of MODEL_CHAIN.entries()) {
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+  const clients = {};
+  for (const [index, step] of MODEL_CHAIN.entries()) {
+    const provider = PROVIDERS[step.provider];
+    if (!(step.provider in clients)) clients[step.provider] = provider.build();
+    const client = clients[step.provider];
+    if (!client) continue;
+    if (index > 0) console.warn(`evaluateScenario: weiche auf ${step.provider}/${step.model} aus`);
+    for (let attempt = 1; attempt <= step.attempts; attempt++) {
       try {
-        if (index > 0 && attempt === 1) {
-          console.warn(`evaluateScenario: weiche auf Modell ${model} aus`);
-        }
-        return await fn(model);
+        return await provider[mode](client, step.model, opts);
       } catch (error) {
-        if (!isRetryable(error)) throw error;
         lastError = error;
         console.warn(
-          `evaluateScenario: vorübergehender Fehler bei ${model} (Versuch ${attempt}/${MAX_ATTEMPTS}):`,
-          error?.status ?? error?.name
+          `evaluateScenario: Fehler bei ${step.provider}/${step.model} (Versuch ${attempt}/${step.attempts}):`,
+          statusOf(error) ?? error?.name
         );
-        if (attempt < MAX_ATTEMPTS) await sleep(700 * 2 ** (attempt - 1));
+        if (!shouldFallOver(error)) throw error;
+        if (!isRetryable(error)) break;
+        if (attempt < step.attempts) await sleep(600 * attempt);
       }
     }
   }
-  throw lastError;
+  throw lastError ?? new Error('Keine KI-Zugangsdaten verfügbar (Netlify AI Gateway nicht aktiv).');
 };
 
 export default async (req) => {
@@ -212,8 +305,7 @@ export default async (req) => {
     data = {};
   }
 
-  const anthropic = buildAnthropicClient();
-  if (!anthropic) {
+  if (!process.env.ANTHROPIC_API_KEY && !process.env.GEMINI_API_KEY && !hasGateway()) {
     return jsonError(
       'Keine KI-Zugangsdaten verfügbar (Netlify AI Gateway nicht aktiv). ' +
         'Das Gateway wird erst nach mindestens einem Production-Deploy aktiviert.'
@@ -225,29 +317,17 @@ export default async (req) => {
     const industry = clean(data.industry, 120);
     if (industry.length < 3) return jsonError('Bitte zuerst eine Branche wählen.', 400);
     try {
-      const res = await callWithRetry((model) =>
-        anthropic.messages.create({
-          model,
-          max_tokens: 4000,
-          system: FACTORS_SYSTEM,
-          messages: [
-            {
-              role: 'user',
-              content: `Branche: ${industry}\nZeithorizont: ${clean(data.horizon, 40) || 'offen'}\n\nSchlage Schlüsselfaktoren vor.`,
-            },
-          ],
-        })
-      );
+      const { text, truncated } = await callWithFallback('complete', {
+        maxTokens: 4000,
+        system: FACTORS_SYSTEM,
+        user: `Branche: ${industry}\nZeithorizont: ${clean(data.horizon, 40) || 'offen'}\n\nSchlage Schlüsselfaktoren vor.`,
+      });
       // Am Token-Limit abgeschnittenes JSON lässt sich nicht parsen; das als
       // "Modell nicht erreichbar" zu melden würde die Fehlersuche in die
       // Irre führen.
-      if (res?.stop_reason === 'max_tokens') {
+      if (truncated) {
         return jsonError('Die Antwort wurde am Token-Limit abgeschnitten und ist unvollständig.', 502);
       }
-      const text = (res?.content ?? [])
-        .filter((b) => b.type === 'text')
-        .map((b) => b.text)
-        .join('');
       const parsed = parseLenient(text);
       if (!Array.isArray(parsed?.factors) || !parsed.factors.length) {
         return jsonError('Das Modell hat keine verwertbare Faktorenliste geliefert.', 502);
@@ -278,15 +358,13 @@ export default async (req) => {
   // bleibt die Verbindung aktiv und der Text baut sich sichtbar auf.
   let stream;
   try {
-    stream = await callWithRetry((model) =>
-      anthropic.messages.create({
-        model,
-        max_tokens: 4096,
-        system: SCENARIOS_SYSTEM,
-        messages: [{ role: 'user', content: buildScenarioPrompt(briefing) }],
-        stream: true,
-      })
-    );
+    stream = await callWithFallback('stream', {
+      // Vier ausformulierte Szenarien auf Deutsch plus internes Nachdenken des
+      // Modells sprengen 4096 Token; der Text brach dann mitten im Satz ab.
+      maxTokens: 12000,
+      system: SCENARIOS_SYSTEM,
+      user: buildScenarioPrompt(briefing),
+    });
   } catch (error) {
     console.error('evaluateScenario (scenarios):', error);
     return jsonError(describeError(error, 'Unbekannter Fehler bei der Szenarienbildung.'));
@@ -296,11 +374,7 @@ export default async (req) => {
   const body = new ReadableStream({
     async start(controller) {
       try {
-        for await (const ev of stream) {
-          if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
-            controller.enqueue(encoder.encode(ev.delta.text));
-          }
-        }
+        for await (const text of stream) controller.enqueue(encoder.encode(text));
         controller.close();
       } catch (error) {
         console.error('evaluateScenario: Fehler im Stream:', error);
@@ -317,7 +391,7 @@ export default async (req) => {
 export const config = {
   path: '/api/evaluateScenario',
   method: 'POST',
-  // Ein Lauf kostet bis zu 4096 Ausgabe-Token, und der Endpunkt steht offen im
+  // Ein Lauf kostet bis zu 12000 Ausgabe-Token, und der Endpunkt steht offen im
   // Netz. Diese Schicht greift am Edge, bevor die Function überhaupt startet.
   rateLimit: { windowSize: 60, windowLimit: 6, aggregateBy: ['ip', 'domain'] },
 };

@@ -132,7 +132,9 @@ export default function Footer() {
                 Zahlenbewertungen bleiben auf dem Gerät; übertragen wird allein, was aus ihnen folgt.</p>
                 <p>Empfänger sind die <strong>Netlify, Inc.</strong> als Hoster und Betreiberin des AI
                 Gateway und die <strong>Anthropic PBC</strong> als Anbieterin des Sprachmodells
-                (<span style={{ fontFamily: 'monospace' }}>claude-sonnet-4-5</span>), beide in den USA. Die
+                (<span style={{ fontFamily: 'monospace' }}>claude-sonnet-5-5</span>). Ist Anthropic gestört,
+                geht dieselbe Anfrage ersatzweise an die <strong>Google LLC</strong>
+                (<span style={{ fontFamily: 'monospace' }}>gemini-3.8-flash</span>). Alle sitzen in den USA. Die
                 Antwort wird gestreamt und im Arbeitsspeicher Ihres Browsers zusammengesetzt.
                 Rechtsgrundlage: Art. 6 Abs. 1 lit. b und lit. f DSGVO — die Erbringung der von Ihnen
                 ausgelösten Auswertung.</p>
