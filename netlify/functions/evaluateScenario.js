@@ -9,6 +9,13 @@ const MAX_ATTEMPTS = 3;
 // Muss ein vom Netlify AI Gateway unterstütztes Modell sein. Unbekannte Namen
 // reicht das Gateway an OpenRouter weiter, das dann mit 404 antwortet.
 const MODEL = process.env.SCENARIO_MODEL || 'claude-sonnet-5-5';
+// Ausweichmodelle, ebenfalls vom Gateway unterstützt. Die leeren 404 des
+// Anbieters treten schubweise auf und halten mehrere Sekunden an; sie betreffen
+// jeweils ein Modell. Bleibt das Hauptmodell nach allen Versuchen gestört, geht
+// die Anfrage an das nächste Modell, statt die Nutzerin mit einem Fehler
+// stehen zu lassen.
+const FALLBACK_MODELS = ['claude-sonnet-5', 'claude-sonnet-4-6'];
+const MODEL_CHAIN = [MODEL, ...FALLBACK_MODELS.filter((m) => m !== MODEL)];
 
 // Obergrenzen für das, was aus der Oberfläche kommt. Ohne sie geht beliebig
 // viel Text in den Prompt, und der Endpunkt steht offen im Netz.
@@ -170,19 +177,29 @@ const parseLenient = (text) => {
 };
 
 // Öffnet den Modellaufruf und wiederholt ihn bei vorübergehenden Störungen.
+// Bleibt ein Modell nach MAX_ATTEMPTS gestört, wird das nächste der Kette
+// versucht. Nicht vorübergehende Fehler (400, 401 ...) brechen sofort ab.
 const callWithRetry = async (fn) => {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await fn();
-    } catch (error) {
-      if (attempt >= MAX_ATTEMPTS || !isRetryable(error)) throw error;
-      console.warn(
-        `evaluateScenario: vorübergehender Fehler (Versuch ${attempt}/${MAX_ATTEMPTS}):`,
-        error?.status ?? error?.name
-      );
-      await sleep(500 * 2 ** (attempt - 1));
+  let lastError;
+  for (const [index, model] of MODEL_CHAIN.entries()) {
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      try {
+        if (index > 0 && attempt === 1) {
+          console.warn(`evaluateScenario: weiche auf Modell ${model} aus`);
+        }
+        return await fn(model);
+      } catch (error) {
+        if (!isRetryable(error)) throw error;
+        lastError = error;
+        console.warn(
+          `evaluateScenario: vorübergehender Fehler bei ${model} (Versuch ${attempt}/${MAX_ATTEMPTS}):`,
+          error?.status ?? error?.name
+        );
+        if (attempt < MAX_ATTEMPTS) await sleep(700 * 2 ** (attempt - 1));
+      }
     }
   }
+  throw lastError;
 };
 
 export default async (req) => {
@@ -208,9 +225,9 @@ export default async (req) => {
     const industry = clean(data.industry, 120);
     if (industry.length < 3) return jsonError('Bitte zuerst eine Branche wählen.', 400);
     try {
-      const res = await callWithRetry(() =>
+      const res = await callWithRetry((model) =>
         anthropic.messages.create({
-          model: MODEL,
+          model,
           max_tokens: 4000,
           system: FACTORS_SYSTEM,
           messages: [
@@ -261,9 +278,9 @@ export default async (req) => {
   // bleibt die Verbindung aktiv und der Text baut sich sichtbar auf.
   let stream;
   try {
-    stream = await callWithRetry(() =>
+    stream = await callWithRetry((model) =>
       anthropic.messages.create({
-        model: MODEL,
+        model,
         max_tokens: 4096,
         system: SCENARIOS_SYSTEM,
         messages: [{ role: 'user', content: buildScenarioPrompt(briefing) }],

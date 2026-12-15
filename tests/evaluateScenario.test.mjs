@@ -136,12 +136,19 @@ if (TEIL === "eingaben") {
     ok("einmaliger leerer 404 wird wiederholt und geht durch",
        res.status === 200 && calls === 2, `${res.status}, ${calls} Aufrufe`);
 
-    emptyNotFound = 10;
+    emptyNotFound = 3;
+    calls = 0;
+    const res1 = await post({ task: "factors", industry: "Maschinen- und Anlagenbau" });
+    ok("gestoertes Hauptmodell: Ausweichmodell uebernimmt",
+       res1.status === 200 && calls === 4 && lastRequest.model === "claude-sonnet-5",
+       `${res1.status}, ${calls} Aufrufe, ${lastRequest.model}`);
+
+    emptyNotFound = 100;
     calls = 0;
     const res2 = await post({ task: "factors", industry: "Maschinen- und Anlagenbau" });
     const body2 = await res2.json();
     emptyNotFound = 0;
-    ok("dauerhafter leerer 404 endet nach drei Versuchen", calls === 3, `${calls} Aufrufe`);
+    ok("dauerhafter leerer 404 endet nach drei Versuchen je Modell", calls === 9, `${calls} Aufrufe`);
     ok("verstaendliche Meldung statt '404 status code (no body)'",
        res2.status === 500 && /kurzzeitig nicht erreichbar/.test(body2.details), body2.details);
   }
