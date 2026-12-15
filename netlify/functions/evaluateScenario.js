@@ -6,7 +6,9 @@ import Anthropic from '@anthropic-ai/sdk';
 // sich erholen.
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 529]);
 const MAX_ATTEMPTS = 3;
-const MODEL = process.env.SCENARIO_MODEL || 'claude-sonnet-4-5';
+// Muss ein vom Netlify AI Gateway unterstütztes Modell sein. Unbekannte Namen
+// reicht das Gateway an OpenRouter weiter, das dann mit 404 antwortet.
+const MODEL = process.env.SCENARIO_MODEL || 'claude-sonnet-5-5';
 
 // Obergrenzen für das, was aus der Oberfläche kommt. Ohne sie geht beliebig
 // viel Text in den Prompt, und der Endpunkt steht offen im Netz.
@@ -26,10 +28,10 @@ const isRetryable = (error) =>
 // SDK in einen unverständlichen Authentifizierungsfehler laufen zu lassen.
 const buildAnthropicClient = () => {
   if (process.env.ANTHROPIC_API_KEY) return new Anthropic();
-  if (process.env.NETLIFY_AI_GATEWAY_KEY && process.env.NETLIFY_AI_GATEWAY_BASE_URL) {
+  if (process.env.NETLIFY_AI_GATEWAY_KEY && process.env.NETLIFY_AI_GATEWAY_URL) {
     return new Anthropic({
       apiKey: process.env.NETLIFY_AI_GATEWAY_KEY,
-      baseURL: `${process.env.NETLIFY_AI_GATEWAY_BASE_URL}/anthropic`,
+      baseURL: `${process.env.NETLIFY_AI_GATEWAY_URL}/anthropic`,
     });
   }
   return null;
