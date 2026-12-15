@@ -18,8 +18,26 @@ const MAX_NOTE = 400;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Ein 404 OHNE Inhalt kommt nicht vom Gateway (unbekannte Modelle liefern
+// eine HTML-Fehlerseite), sondern als kurzzeitige Störung vom Anbieter
+// dahinter (Gateway-Header x-nf-provider-err-status: 404, content-length: 0).
+// Ein zweiter Versuch geht in der Regel durch.
+const isEmptyProviderNotFound = (error) =>
+  error?.status === 404 && (error?.error == null || error?.error === '');
+
 const isRetryable = (error) =>
-  RETRYABLE_STATUS.has(error?.status) || error?.name === 'APIConnectionError';
+  RETRYABLE_STATUS.has(error?.status) ||
+  error?.name === 'APIConnectionError' ||
+  isEmptyProviderNotFound(error);
+
+// Fehlermeldung für die Oberfläche. Den nackten SDK-Text "404 status code (no
+// body)" kann niemand deuten.
+const describeError = (error, fallback) => {
+  if (isEmptyProviderNotFound(error)) {
+    return 'Der KI-Dienst war kurzzeitig nicht erreichbar (404 ohne Inhalt). Bitte in einem Moment erneut versuchen.';
+  }
+  return error?.message || fallback;
+};
 
 // Zugangsdaten holt das Netlify AI Gateway zur Laufzeit in die Function. Es
 // setzt ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL (vom SDK selbst erkannt) und
@@ -193,7 +211,7 @@ export default async (req) => {
       const res = await callWithRetry(() =>
         anthropic.messages.create({
           model: MODEL,
-          max_tokens: 1600,
+          max_tokens: 4000,
           system: FACTORS_SYSTEM,
           messages: [
             {
@@ -228,7 +246,7 @@ export default async (req) => {
       });
     } catch (error) {
       console.error('evaluateScenario (factors):', error);
-      return jsonError(error?.message || 'Unbekannter Fehler beim Vorschlagen der Faktoren.');
+      return jsonError(describeError(error, 'Unbekannter Fehler beim Vorschlagen der Faktoren.'));
     }
   }
 
@@ -254,7 +272,7 @@ export default async (req) => {
     );
   } catch (error) {
     console.error('evaluateScenario (scenarios):', error);
-    return jsonError(error?.message || 'Unbekannter Fehler bei der Szenarienbildung.');
+    return jsonError(describeError(error, 'Unbekannter Fehler bei der Szenarienbildung.'));
   }
 
   const encoder = new TextEncoder();
